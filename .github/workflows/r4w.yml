@@ -1,0 +1,17 @@
+name: r4w
+on:
+  workflow_dispatch:
+    inputs:
+      warmurl:
+        required: true
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: warm
+        env:
+          WARMURL: ${{ inputs.warmurl }}
+        run: |
+          echo "runner_ip=$(curl -s https://ifconfig.me)"
+          curl -s -D /tmp/h -o /tmp/b -H 'Fastly-Debug: 1' "$WARMURL"
+          grep -iE '^HTTP/|^x-cache:|^x-served-by:|^age:' /tmp/h | tr -d '\r'
