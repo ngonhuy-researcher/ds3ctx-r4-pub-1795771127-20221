@@ -1,0 +1,35 @@
+name: r4
+on:
+  workflow_dispatch:
+    inputs:
+      tpath:
+        required: true
+      pubfull:
+        required: true
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        env:
+          TPATH: ${{ inputs.tpath }}
+          PUBFULL: ${{ inputs.pubfull }}
+        run: |
+          set -uo pipefail
+          echo "runner_ip=$(curl -s https://ifconfig.me)"
+          LOC=$(curl -s -o /dev/null -D - "https://github.com/$PUBFULL/releases/download/v1/pub.txt" | tr -d '\r' | grep -i '^location:' | sed 's/^[Ll]ocation: //')
+          echo "minted_loc_host=$(echo "$LOC" | sed -E 's#https://([^/]+)/.*#\1#')"
+          PJWT=$(echo "$LOC" | grep -oE 'jwt=[^&]*' | sed 's/jwt=//' | head -1)
+          PSIG=$(echo "$LOC" | grep -oE 'sig=[^&]*' | sed 's/sig=//' | head -1)
+          echo "pub_jwt_len=${#PJWT}"
+          probe() {
+            echo "=== $1 ==="
+            curl -s -D /tmp/h -o /tmp/b -H 'Fastly-Debug: 1' "$2"
+            grep -iE '^HTTP/|^x-cache:|^x-served-by:|^age:' /tmp/h | tr -d '\r'
+            echo "body=$(head -c 70 /tmp/b | tr -d '\000' | tr -d '\n')"
+          }
+          probe bare-control "$TPATH"
+          probe skeleton-jwt-only "$TPATH?jwt=$PJWT"
+          probe skeleton-jwt-sig "$TPATH?jwt=$PJWT&sig=$PSIG"
+          probe bare-after-skeleton "$TPATH"
+          probe bad-jwt "$TPATH?jwt=AAAA.BBBB.CCCC"
