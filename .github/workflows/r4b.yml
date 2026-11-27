@@ -1,0 +1,40 @@
+name: r4b
+on:
+  workflow_dispatch:
+    inputs:
+      a: {required: true}
+      b: {required: true}
+      c: {required: true}
+      d: {required: true}
+      pubfull: {required: true}
+      ejwt: {required: true}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        env:
+          PA: ${{ inputs.a }}
+          PB: ${{ inputs.b }}
+          PC: ${{ inputs.c }}
+          PD: ${{ inputs.d }}
+          PUBFULL: ${{ inputs.pubfull }}
+          EJWT: ${{ inputs.ejwt }}
+        run: |
+          set -uo pipefail
+          echo "runner_ip=$(curl -s https://ifconfig.me)"
+          LOC=$(curl -s -o /dev/null -D - "https://github.com/$PUBFULL/releases/download/v1/pub.txt" | tr -d '\r' | grep -i '^location:' | sed 's/^[Ll]ocation: //')
+          PJWT=$(echo "$LOC" | grep -oE 'jwt=[^&]*' | sed 's/jwt=//' | head -1)
+          TAMP=$(python3 -c "import sys;j=sys.argv[1];print(j[:-1]+('A' if j[-1]!='A' else 'B'))" "$PJWT")
+          echo "pub_jwt_len=${#PJWT} ejwt_len=${#EJWT} tamp_len=${#TAMP}"
+          probe() {
+            echo "=== $1 ==="
+            curl -s -D /tmp/h -o /tmp/b -H 'Fastly-Debug: 1' "$2"
+            grep -iE '^HTTP/|^x-cache:|^x-served-by:|^age:' /tmp/h | tr -d '\r'
+            echo "body=$(head -c 70 /tmp/b | tr -d '\000' | tr -d '\n')"
+          }
+          probe A-bare-control "$PA"
+          probe B-expired-jwt "$PB?jwt=$EJWT"
+          probe C-tampered-jwt "$PC?jwt=$TAMP"
+          probe D-fresh-jwt "$PD?jwt=$PJWT"
+          probe D-bare-after "$PD"
